@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Đặt hàng Botcake</title>
+  <style>
+    body { font-family: Arial; max-width: 700px; margin: auto; padding: 20px; }
+    .product { border: 1px solid #ddd; padding: 10px; margin-bottom: 15px; display: flex; gap: 10px; }
+    .product img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; }
+    .product-info { flex: 1; }
+    label { display: block; margin-top: 6px; }
+    select, input[type="number"], textarea { width: 100%; margin-top: 3px; padding: 5px; }
+    button { margin-top: 10px; padding: 8px 12px; cursor: pointer; }
+    #cart { margin-top: 30px; border-top: 2px solid #333; padding-top: 15px; }
+    #cart div { margin-bottom: 10px; }
+    #result { margin-top: 15px; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<h2>Danh sách sản phẩm</h2>
+<div id="products">Đang tải sản phẩm...</div>
+
+<h2>Giỏ hàng</h2>
+<div id="cart">Giỏ hàng trống</div>
+
+<h2>Thông tin khách hàng</h2>
+<form id="orderForm">
+  <label>Tên:
+    <input type="text" id="customerName" required />
+  </label>
+  <label>SĐT:
+    <input type="tel" id="customerPhone" required />
+  </label>
+  <label>Địa chỉ:
+    <textarea id="customerAddress" required></textarea>
+  </label>
+  <button type="submit">Đặt hàng</button>
+</form>
+
+<div id="result"></div>
+
+<script>
+const SHOP_ID = "103504995821676";
+const API_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjEwMzUwNDk5NTgyMTY3NiIsInRpbWVzdGFtcCI6MTc1NDY1OTA1NH0.Ll2X6y59A_r9CMw15IDzGvgBFvhE-GKgY4PCMM5WGik";
+
+let products = [];
+let cart = [];
+
+async function loadProducts() {
+  try {
+    const res = await fetch(`https://api.pancake.vn/shops/${SHOP_ID}/products?api_key=${API_KEY}`);
+    if (!res.ok) throw new Error("Lấy sản phẩm thất bại");
+    const data = await res.json();
+    products = data.data || [];
+    renderProducts();
+  } catch (err) {
+    alert("Lỗi: " + err.message);
+  }
+}
+
+function renderProducts() {
+  const container = document.getElementById('products');
+  container.innerHTML = "";
+  products.forEach(p => {
+    // Nếu trong API chưa có toppings, giả lập để demo (bạn có thể sửa thành lấy toppings thật)
+    const toppings = p.toppings || [
+      { name: "Trân châu", price: 5000 },
+      { name: "Thạch", price: 7000 }
+    ];
+
+    const div = document.createElement('div');
+    div.className = "product";
+    div.innerHTML = `
+      <img src="${p.image || ''}" alt="${p.name}" />
+      <div class="product-info">
+        <h3>${p.name}</h3>
+        <p>Giá: ${p.price}đ</p>
+
+        <label>Size:
+          <select class="size-select">
+            <option value="">Chọn size</option>
+            <option value="small">Nhỏ</option>
+            <option value="medium">Vừa</option>
+            <option value="large">Lớn</option>
+          </select>
+        </label>
+
+        <label>Đá:
+          <select class="ice-select">
+            <option value="normal">Bình thường</option>
+            <option value="less">Ít đá</option>
+            <option value="none">Không đá</option>
+          </select>
+        </label>
+
+        <label>Đường:
+          <select class="sugar-select">
+            <option value="normal">Bình thường</option>
+            <option value="less">Ít đường</option>
+            <option value="none">Không đường</option>
+          </select>
+        </label>
+
+        <div>
+          <b>Topping thêm (+ tiền):</b><br />
+          ${toppings.length > 0 ? toppings.map(t => `
+            <label><input type="checkbox" class="topping-checkbox" data-price="${t.price}" data-name="${t.name}" /> ${t.name} (+${t.price}đ)</label>
+          `).join('') : '<i>Không có topping</i>'}
+        </div>
+
+        <label>Số lượng:
+          <input type="number" class="qty" value="1" min="1" />
+        </label>
+
+        <label>Ghi chú:
+          <textarea class="note" placeholder="Ghi chú cho món"></textarea>
+        </label>
+
+        <button class="add-to-cart-btn">Thêm vào giỏ</button>
+      </div>
+    `;
+
+    div.querySelector('.add-to-cart-btn').addEventListener('click', () => {
+      const size = div.querySelector('.size-select').value;
+      const ice = div.querySelector('.ice-select').value;
+      const sugar = div.querySelector('.sugar-select').value;
+      const qty = parseInt(div.querySelector('.qty').value) || 1;
+      const note = div.querySelector('.note').value.trim();
+
+      const toppingsSelected = [];
+      div.querySelectorAll('.topping-checkbox:checked').forEach(cb => {
+        toppingsSelected.push({
+          name: cb.getAttribute('data-name'),
+          price: Number(cb.getAttribute('data-price'))
+        });
+      });
+
+      if (!size) {
+        alert("Vui lòng chọn size");
+        return;
+      }
+
+      addToCart(p, qty, size, ice, sugar, toppingsSelected, note);
+    });
+
+    container.appendChild(div);
+  });
+}
+
+function addToCart(product, quantity, size, ice, sugar, toppings, note) {
+  const key = `${product.id}_${size}_${ice}_${sugar}_${toppings.map(t => t.name).join(',')}_${note}`;
+  const exist = cart.find(i => i.key === key);
+  if (exist) {
+    exist.quantity += quantity;
+  } else {
+    cart.push({ key, product, quantity, size, ice, sugar, toppings, note });
+  }
+  renderCart();
+}
+
+function renderCart() {
+  const container = document.getElementById('cart');
+  container.innerHTML = "";
+
+  if (cart.length === 0) {
+    container.innerText = "Giỏ hàng trống";
+    return;
+  }
+
+  cart.forEach((item, idx) => {
+    const toppingStr = item.toppings.length ? ' (Topping: ' + item.toppings.map(t => t.name).join(', ') + ')' : '';
+    const noteStr = item.note ? ` (Ghi chú: ${item.note})` : '';
+    const price = calcItemPrice(item);
+
+    const div = document.createElement('div');
+    div.innerHTML = `
+      <b>${item.product.name}</b> - Size: ${item.size}, Đá: ${item.ice}, Đường: ${item.sugar} ${toppingStr} x ${item.quantity} = ${price}đ
+      ${noteStr}
+      <button onclick="removeFromCart(${idx})">Xóa</button>
+    `;
+    container.appendChild(div);
+  });
+
+  container.innerHTML += `<b>Tổng tiền: ${calcTotal()}đ</b>`;
+}
+
+function removeFromCart(idx) {
+  cart.splice(idx, 1);
+  renderCart();
+}
+
+function calcItemPrice(item) {
+  const basePrice = item.product.price;
+  const toppingPrice = item.toppings.reduce((sum, t) => sum + t.price, 0);
+  return (basePrice + toppingPrice) * item.quantity;
+}
+
+function calcTotal() {
+  return cart.reduce((sum, item) => sum + calcItemPrice(item), 0);
+}
+
+// Gửi đơn hàng
+async function sendOrder(orderData) {
+  try {
+    const res = await fetch(`https://api.pancake.vn/shops/${SHOP_ID}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Api-Key': API_KEY
+      },
+      body: JSON.stringify(orderData)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || "Lỗi gửi đơn hàng");
+    return data;
+  } catch (err) {
+    throw err;
+  }
+}
+
+document.getElementById('orderForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  if (cart.length === 0) {
+    alert("Giỏ hàng đang trống");
+    return;
+  }
+
+  const name = document.getElementById('customerName').value.trim();
+  const phone = document.getElementById('customerPhone').value.trim();
+  const address = document.getElementById('customerAddress').value.trim();
+
+  if (!name || !phone || !address) {
+    alert("Vui lòng nhập đầy đủ thông tin khách hàng");
+    return;
+  }
+
+  const orderItems = cart.map(item => ({
+    product_id: item.product.id,
+    quantity: item.quantity,
+    options: {
+      size: item.size,
+      ice: item.ice,
+      sugar: item.sugar,
+      toppings: item.toppings.map(t => t.name),
+      note: item.note
+    }
+  }));
+
+  const orderData = {
+    customer_name: name,
+    customer_phone: phone,
+    customer_address: address,
+    items: orderItems,
+    note: "",
+    total_price: calcTotal()
+  };
+
+  try {
+    const res = await sendOrder(orderData);
+    document.getElementById('result').innerText = "Đặt hàng thành công! Cảm ơn bạn.";
+    cart = [];
+    renderCart();
+    document.getElementById('orderForm').reset();
+  } catch (error) {
+    alert("Lỗi đặt hàng: " + error.message);
+  }
+});
+
+loadProducts();
+</script>
+</body>
+</html>
